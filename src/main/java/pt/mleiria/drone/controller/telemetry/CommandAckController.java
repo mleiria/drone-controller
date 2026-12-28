@@ -2,26 +2,26 @@ package pt.mleiria.drone.controller.telemetry;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import pt.mleiria.drone.mavlink.dto.CommandAck;
+import pt.mleiria.messaging.TelemetryPublisher;
 
 @RestController
 @RequestMapping("/api/telemetry")
 public class CommandAckController {
     private final Log logger = LogFactory.getLog(this.getClass());
 
-    private final ApplicationEventPublisher eventPublisher;
+    private final TelemetryPublisher telemetryPublisher;
 
     /**
-     * Constructs a new CommandAckController with the specified event publisher.
+     * Constructs a new CommandAckController with the specified telemetry publisher.
      *
-     * @param eventPublisher the application event publisher
+     * @param telemetryPublisher the RabbitMQ telemetry publisher
      */
-    public CommandAckController(final ApplicationEventPublisher eventPublisher) {
-        this.eventPublisher = eventPublisher;
+    public CommandAckController(final TelemetryPublisher telemetryPublisher) {
+        this.telemetryPublisher = telemetryPublisher;
     }
 
     /**
@@ -32,7 +32,8 @@ public class CommandAckController {
     @PostMapping(value = "/command_ack", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void commandAck(@RequestBody CommandAck commandAck) {
-        eventPublisher.publishEvent(commandAck);
+        logger.debug("COMMAND_ACK received: " + commandAck);
+        telemetryPublisher.publishCommandAckTelemetry(commandAck);
     }
 
 }

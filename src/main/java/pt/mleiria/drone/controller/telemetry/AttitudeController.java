@@ -2,12 +2,12 @@ package pt.mleiria.drone.controller.telemetry;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import pt.mleiria.drone.mavlink.dto.Attitude;
 import pt.mleiria.drone.service.AttitudeService;
+import pt.mleiria.messaging.TelemetryPublisher;
 
 import java.util.List;
 
@@ -17,17 +17,17 @@ public class AttitudeController {
 
     private final Log logger = LogFactory.getLog(this.getClass());
 
-    private final ApplicationEventPublisher eventPublisher;
+    private final TelemetryPublisher telemetryPublisher;
     private final AttitudeService attitudeService;
 
     /**
      * Constructs a new AttitudeController with the specified dependencies.
      *
-     * @param eventPublisher the application event publisher
+     * @param telemetryPublisher the RabbitMQ telemetry publisher
      * @param attitudeService the service for managing attitude data
      */
-    public AttitudeController(final ApplicationEventPublisher eventPublisher, final AttitudeService attitudeService) {
-        this.eventPublisher = eventPublisher;
+    public AttitudeController(final TelemetryPublisher telemetryPublisher, final AttitudeService attitudeService) {
+        this.telemetryPublisher = telemetryPublisher;
         this.attitudeService = attitudeService;
     }
 
@@ -39,10 +39,9 @@ public class AttitudeController {
     @PostMapping(value = "/attitude", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void attitude(@RequestBody Attitude attitude) {
-        // Save the altitude data to the database or perform any necessary processing
+        // Save the attitude data via RabbitMQ listener
         logger.info("ATTITUDE received: " + attitude);
-        // Publish internal event for other components to consume
-        eventPublisher.publishEvent(attitude);
+        telemetryPublisher.publishAttitudeTelemetry(attitude);
     }
 
     /**

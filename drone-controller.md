@@ -11,7 +11,7 @@ A Spring Boot application that serves as a telemetry ingestion backend, flight-c
 | **Language & Runtime** | Java 21 |
 | **Framework** | Spring Boot 4.0.2 (`spring-boot-starter-parent`) |
 | **Web & API** | Spring Web MVC (`spring-boot-starter-web`, `spring-boot-starter-json`) |
-| **Real-Time Messaging** | Spring WebSocket with STOMP & SockJS (`spring-boot-starter-websocket`) |
+| **Real-Time Messaging** | Spring WebSocket with STOMP & SockJS (`spring-boot-starter-websocket`), RabbitMQ (`spring-boot-starter-amqp`) |
 | **Persistence** | Spring Data JPA + H2 In-Memory Database (`jdbc:h2:mem:dronedb`) |
 | **View Layer** | JSP + JSTL (`tomcat-embed-jasper`, `jakarta.servlet.jsp.jstl`) |
 | **Frontend Libraries** | Bootstrap 5.1.3, jQuery 3.6.0, Chart.js 3.7.0, SockJS 1.0.2, STOMP 2.3.3 (via WebJars) |
@@ -60,7 +60,7 @@ src/
 │   │   ├── model/
 │   │   │   └── Location.java                      # Record (latitude, longitude, altitude, timestamp)
 │   │   ├── queue/
-│   │   │   └── InternalLocationListener.java      # Spring @EventListener for persisting telemetry
+│   │   │   └── InternalLocationListener.java      # RabbitMQ @RabbitListener for persisting telemetry
 │   │   ├── repository/
 │   │   │   ├── AttitudeRepository.java
 │   │   │   ├── CommandAckRepository.java
@@ -108,9 +108,9 @@ Telemetry Controllers (/api/telemetry/*)
   ├── AttitudeController
   └── CommandAckController
         │
-        │  ApplicationEventPublisher.publishEvent(dto)
+        │  TelemetryPublisher -> RabbitMQ (drone.exchange)
         ▼
-InternalLocationListener (@EventListener)
+InternalLocationListener (@RabbitListener)
         │
         │  DtoMapper -> Entity
         ▼
@@ -118,8 +118,8 @@ Service Layer ──► Spring Data JPA Repositories ──► H2 Database
 ```
 
 1. **Ingestion:** Telemetry REST controllers receive MAVLink-mapped JSON payloads and immediately return `204 No Content`.
-2. **Internal Event Bus:** Each controller publishes the incoming DTO via `ApplicationEventPublisher`.
-3. **Persistence:** `InternalLocationListener` listens for `Attitude`, `GlobalPositionInt`, `CommandAck`, and `Location` events and persists them to H2 via their respective service and repository classes.
+2. **Message Broker:** Each controller publishes the incoming DTO to RabbitMQ (`drone.exchange`) via `TelemetryPublisher`.
+3. **Persistence:** `InternalLocationListener` consumes `Attitude`, `GlobalPositionInt`, `CommandAck`, and `Location` messages from their RabbitMQ queues and persists them to H2 via their respective service and repository classes.
 4. **Live Broadcast:** `GlobalPositionIntController` additionally converts the raw `GlobalPositionInt` message into a `Location` record and broadcasts it over STOMP to `/topic/location-gps`, where `coordinates.jsp` renders live-updating Chart.js graphs.
 
 ### 3.2 Drone Command Execution
@@ -158,8 +158,11 @@ Client ──► POST /api/command/* ──► ArduCopterController ──► Re
 
 | Type | Path | Description |
 | :--- | :--- | :--- |
-| **HTTP GET** | `/coordinates-view` | Renders `coordinates.jsp` with live latitude, longitude, and altitude charts (rolling 500-point window). |
+| **HTTP GET** | `/coordinates-view` | Renders `coordinates.jsp` with live flight statistics, altitude profile, 2D flight path, speed/velocity, heading, attitude, and command ACK telemetry (rolling 500-point window). |
 | **STOMP/SockJS** | `/location-gps` | WebSocket handshake endpoint. |
+| **STOMP Topic** | `/topic/drone-position` | Broadcast channel emitting `GlobalPositionInt` JSON (GPS position, relative/AMSL altitude, velocity, heading). |
+| **STOMP Topic** | `/topic/drone-attitude` | Broadcast channel emitting `Attitude` JSON (roll, pitch, yaw, and angular rates). |
+| **STOMP Topic** | `/topic/drone-command-ack` | Broadcast channel emitting `CommandAck` JSON (command ID and MAVLink result). |
 | **STOMP Topic** | `/topic/location-gps` | Broadcast channel emitting `Location` JSON (`latitude`, `longitude`, `altitude`, `timestamp`). |
 | **H2 Console** | `/h2-console` | Enabled H2 web console (`jdbc:h2:mem:dronedb`, user: `sa`, password: `password`). |
 | **Actuator** | `/actuator/health`, `/actuator/metrics` | Health and metrics endpoints. |
@@ -212,7 +215,5 @@ Analysis of the current codebase reveals several work-in-progress areas and inco
    - `LocalPositionNed`, `NavControllerOutput`, `GpsCoords`, `DtoType`, and `MavResult` exist in `pt.mleiria.drone.mavlink.dto` but are not yet connected to any controllers, entities, or services.
 4. **Mismatched Test Utility Endpoints:**
    - `TestRunner` sends `Location` payloads to `http://localhost:8080/api/telemetry/coords`, and `TelemetrySenderService` sends to `/telemetry/coords`; neither endpoint exists in the current controllers (`GlobalPositionIntController` listens at `/api/telemetry/global_position_int`).
-5. **Hardcoded WebSocket Host in `coordinates.jsp`:**
-   - `coordinates.jsp` connects explicitly to `http://localhost:8080/location-gps` rather than a relative path (`/location-gps`).
-6. **Leftover Template JSPs:**
+5. **Leftover Template JSPs:**
    - `welcome.jsp`, `listTodos.jsp`, `todo.jsp`, `sayHello.jsp`, and navigation links (`/`, `/list-todos`, `/logout`) in `navigation.jspf` appear to be leftover scaffolding from a Spring Boot Todo template and have no active controller mappings.

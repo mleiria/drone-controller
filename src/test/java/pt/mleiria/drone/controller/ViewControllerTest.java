@@ -21,4 +21,11 @@ class ViewControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("bot"));
     }
+
+    @Test
+    void coordinatesView_ReturnsCoordinatesTemplate() throws Exception {
+        mockMvc.perform(get("/coordinates-view"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("coordinates"));
+    }
 }
